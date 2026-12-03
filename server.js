@@ -38,7 +38,9 @@ app.use('/api/moderation', moderationRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/matches', matchRoutes);
-
+app.get('/', (req, res) => {
+  res.status(200).json({ status: 'ok', service: 'ayax-halallink-backend' });
+});
 // Real-Time Chat with Automatic Translation & Wali Monitoring Support
 io.on('connection', (socket) => {
   console.log(`User connected: ${socket.id}`);
