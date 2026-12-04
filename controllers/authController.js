@@ -1,4 +1,4 @@
-﻿const bcrypt = require('bcrypt');
+const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 
@@ -6,7 +6,7 @@ const pool = require('../config/db');
 const generateToken = (userId, email) => {
   return jwt.sign(
     { id: userId, email },
-    process.env.JWT_SECRET || 'ayax_halallink_super_secret_key',
+    process.env.JWT_SECRET || 'jaliq_super_secret_key',
     { expiresIn: '30d' }
   );
 };

@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
@@ -39,7 +39,7 @@ app.use('/api/webhooks', webhookRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/matches', matchRoutes);
 app.get('/', (req, res) => {
-  res.status(200).json({ status: 'ok', service: 'ayax-halallink-backend' });
+  res.status(200).json({ status: 'ok', service: 'jaliq-backend' });
 });
 // Real-Time Chat with Automatic Translation & Wali Monitoring Support
 io.on('connection', (socket) => {
@@ -76,7 +76,7 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
-  console.log(`Ayax HalalLink Server & Chat running on port: ${PORT}`);
+  console.log(`Jaliq Server & Chat running on port: ${PORT}`);
 });
 // Mount notifications route
 const notificationsRoutes = require('./routes/notifications');

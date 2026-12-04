@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 
-// Ayax HalalLink Charge Configuration
+// Jaliq Charge Configuration
 const CHARGES = {
   chat_message: 2,       // 2 points per chat message
   photo_send: 5,         // 5 points per photo sent
@@ -99,7 +99,7 @@ exports.sendGift = async (req, res) => {
   }
 };
 
-// 3. Request Global Cash Out (60% to User, 40% to Ayax Platform)
+// 3. Request Global Cash Out (60% to User, 40% to Jaliq Platform)
 exports.requestWithdrawal = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -120,7 +120,7 @@ exports.requestWithdrawal = async (req, res) => {
     // Calculation (100 points = $1 USD / ₦1,000)
     const totalValue = pointsToRedeem * 10;
     const userNetAmount = totalValue * 0.60;     // 60% user share
-    const platformCommission = totalValue * 0.40; // 40% Ayax commission
+    const platformCommission = totalValue * 0.40; // 40% Jaliq commission
 
     // Deduct points from user balance
     await pool.query('UPDATE users SET points_balance = points_balance - $1 WHERE id = $2', [pointsToRedeem, userId]);

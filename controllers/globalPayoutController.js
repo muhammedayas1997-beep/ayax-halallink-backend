@@ -46,7 +46,7 @@ exports.requestGlobalWithdrawal = async (req, res) => {
     const totalLocalValue = pointsToRedeem * rate;
     
     const userNetAmount = totalLocalValue * 0.60;     // 60% user share
-    const platformCommission = totalLocalValue * 0.40; // 40% Ayax commission
+    const platformCommission = totalLocalValue * 0.40; // 40% Jaliq commission
 
     // Determine gateway: Use Paystack for African currencies (NGN, GHS, KES, ZAR), Stripe for global USD/EUR/GBP
     const africanCurrencies = ['NGN', 'GHS', 'KES', 'ZAR'];

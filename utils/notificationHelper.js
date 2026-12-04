@@ -1,20 +1,20 @@
-﻿// Helper function don kirkirar notification mai goyon bayan yare da yawa (ha, en, ar, fr)
+// Helper function don kirkirar notification mai goyon bayan yare da yawa (ha, en, ar, fr)
 const NOTIFICATION_TEMPLATES = {
   welcome: {
     ha: {
-      title: "Barka da zuwa Ayax HalalLink!",
+      title: "Barka da zuwa Jaliq!",
       message: "An kirkiri account dinku cikin nasara. Fara bibiya, post, da tattaunawa."
     },
     en: {
-      title: "Welcome to Ayax HalalLink!",
+      title: "Welcome to Jaliq!",
       message: "Your account has been created successfully. Start connecting, posting, and chatting."
     },
     ar: {
-      title: "مرحبًا بك في Ayax HalalLink!",
+      title: "مرحبًا بك في Jaliq!",
       message: "تم إنشاء حسابك بنجاح. ابدأ بالنشر والتفاعل والمراسلة."
     },
     fr: {
-      title: "Bienvenue sur Ayax HalalLink !",
+      title: "Bienvenue sur Jaliq !",
       message: "Votre compte a été créé avec succès. Commencez à publier, aimer et discuter."
     }
   },
