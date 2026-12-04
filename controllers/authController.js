@@ -1,4 +1,4 @@
-const bcrypt = require('bcrypt');
+﻿const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 
@@ -16,7 +16,7 @@ exports.registerUser = async (req, res) => {
   try {
     const { fullName, email, password, phoneNumber, gender, preferredLanguage } = req.body;
 
-    const userExists = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+    const userExists = await pool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [email]);
     if (userExists.rows.length > 0) {
       return res.status(400).json({ error: req.t('user_exists') });
     }
@@ -50,7 +50,7 @@ exports.loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    const userQuery = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+    const userQuery = await pool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [email]);
     if (userQuery.rows.length === 0) {
       return res.status(401).json({ error: req.t('invalid_credentials') });
     }
