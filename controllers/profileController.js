@@ -1,4 +1,4 @@
-const pool = require('../config/db');
+﻿const pool = require('../config/db');
 
 function normalizeHobbies(input) {
   if (Array.isArray(input)) {
@@ -183,10 +183,27 @@ async function upsertProfileFlexible(clientOrPool, userId, fields) {
   const exists = existing.rows.length > 0;
 
   if (!exists) {
-    await clientOrPool.query(
-      'INSERT INTO profiles (user_id) VALUES ($1)',
-      [userId]
-    );
+    try {
+      await clientOrPool.query(
+        'INSERT INTO profiles (user_id) VALUES ($1)',
+        [userId]
+      );
+    } catch (insErr) {
+      if (insErr.code !== '23502') throw insErr;
+      await clientOrPool.query(
+        `INSERT INTO profiles (user_id, age, country, city, bio, photo_url, blur_photo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          userId,
+          fields.parsedAge ?? 18,
+          fields.country || 'Not set',
+          fields.city || 'Not set',
+          fields.bio || '',
+          fields.resolvedPhoto || '',
+          fields.cleanBlur ?? false
+        ]
+      );
+    }
   }
 
   const candidateUpdates = [
