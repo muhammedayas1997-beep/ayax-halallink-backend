@@ -39,16 +39,27 @@ function extractBody(req) {
 
 async function resolveTargetUser(req) {
   const authUser = req.user || {};
-  const headerEmail = req.headers['x-user-email'] ? String(req.headers['x-user-email']).trim().toLowerCase() : null;
-  const targetEmail = authUser.email ? String(authUser.email).trim().toLowerCase() : headerEmail;
+  const headerEmail = req.headers['x-user-email']
+    ? String(req.headers['x-user-email']).trim().toLowerCase()
+    : null;
+  const targetEmail = authUser.email
+    ? String(authUser.email).trim().toLowerCase()
+    : headerEmail;
 
-  if (authUser.id) {
-    const byId = await pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [authUser.id]);
-    if (byId.rows.length > 0) return byId.rows[0];
+  if (authUser.id !== undefined && authUser.id !== null && String(authUser.id).trim() !== '') {
+    try {
+      const byId = await pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [authUser.id]);
+      if (byId.rows.length > 0) return byId.rows[0];
+    } catch (idErr) {
+      if (idErr.code !== '22P02') throw idErr;
+    }
   }
 
   if (targetEmail) {
-    const byEmail = await pool.query('SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1', [targetEmail]);
+    const byEmail = await pool.query(
+      'SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+      [targetEmail]
+    );
     if (byEmail.rows.length > 0) return byEmail.rows[0];
   }
 
@@ -56,12 +67,20 @@ async function resolveTargetUser(req) {
 }
 
 function buildCombinedUserPayload(userRow, profileRow = {}) {
-  const photo = profileRow.photo_url || profileRow.avatar || userRow.avatar || userRow.photo_url || null;
+  const photo =
+    profileRow.photo_url ||
+    profileRow.avatar ||
+    userRow.avatar ||
+    userRow.photo_url ||
+    null;
+
   const idealDesc =
     profileRow.ideal_partner_description ||
     profileRow.spouse_description ||
     profileRow.idealPartnerDescription ||
     null;
+
+  const pts = Number(userRow.points_balance ?? userRow.points ?? 100);
 
   return {
     id: userRow.id,
@@ -72,9 +91,10 @@ function buildCombinedUserPayload(userRow, profileRow = {}) {
     username: userRow.username || '',
     gender: userRow.gender || profileRow.gender || '',
     role: userRow.role || 'user',
-    points: userRow.points ?? 100,
-    followers: userRow.followers ?? 0,
-    following: userRow.following ?? 0,
+    points: Number.isFinite(pts) ? pts : 100,
+    points_balance: Number.isFinite(pts) ? pts : 100,
+    followers: Number(userRow.followers ?? 0) || 0,
+    following: Number(userRow.following ?? 0) || 0,
     age: profileRow.age ?? userRow.age ?? '',
     country: profileRow.country ?? userRow.country ?? '',
     city: profileRow.city ?? userRow.city ?? '',
@@ -101,339 +121,17 @@ function buildCombinedUserPayload(userRow, profileRow = {}) {
   };
 }
 
-// 0. Fetch Logged-In User + Profile Data
-exports.getProfile = async (req, res) => {
+async function upsertProfileFlexible(clientOrPool, userId, fields) {
+  const existing = await clientOrPool.query(
+    'SELECT id FROM profiles WHERE user_id = $1 LIMIT 1',
+    [userId]
+  );
+  const exists = existing.rows.length > 0;
+
+  // Attempt 1: Full extended columns + updated_at
   try {
-    const userRow = await resolveTargetUser(req);
-    if (!userRow) {
-      return res.status(404).json({ error: 'User not found.' });
-    }
-
-    const profRes = await pool.query('SELECT * FROM profiles WHERE user_id = $1 LIMIT 1', [userRow.id]);
-    const profileRow = profRes.rows[0] || {};
-    const combinedUser = buildCombinedUserPayload(userRow, profileRow);
-
-    return res.status(200).json({
-      success: true,
-      user: combinedUser,
-      profile: combinedUser
-    });
-  } catch (err) {
-    console.error('Get Profile Error:', err.message);
-    return res.status(500).json({ error: 'Server error loading profile.' });
-  }
-};
-
-exports.completeOnboarding = async (req, res) => {
-  const client = await pool.connect();
-
-  try {
-    const userRow = await resolveTargetUser(req);
-    if (!userRow) {
-      client.release();
-      return res.status(404).json({ error: 'User not found.' });
-    }
-
-    const userId = userRow.id;
-    const body = extractBody(req);
-    const {
-      gender,
-      age,
-      country,
-      city,
-      bio,
-      hobbies,
-      photoUrl,
-      avatar,
-      blurPhoto,
-      spouseAgeMin,
-      spouseAgeMax,
-      minAge,
-      maxAge,
-      spouseReligiosity,
-      spouseMadhab,
-      spouseCountry,
-      preferredCountry,
-      partnerTraits,
-      partnerGender,
-      idealPartnerDescription,
-      profession,
-      maritalStatus,
-      religiosity,
-      wali,
-      fullName,
-      name,
-      username
-    } = body;
-
-    const cleanGender = normalizeGender(gender);
-    const parsedAge = parseOptionalInt(age);
-    const parsedMinAge = parseOptionalInt(spouseAgeMin ?? minAge);
-    const parsedMaxAge = parseOptionalInt(spouseAgeMax ?? maxAge);
-    const hobbiesArr = normalizeHobbies(hobbies);
-    const shouldBlur = typeof blurPhoto === 'boolean' ? blurPhoto : false;
-    const resolvedPhoto = cleanTextOrNull(photoUrl || avatar);
-    const resolvedIdeal = cleanTextOrNull(idealPartnerDescription);
-    const resolvedSpouseCountry = cleanTextOrNull(spouseCountry ?? preferredCountry);
-    const resolvedTraits = cleanTextOrNull(partnerTraits ?? spouseMadhab);
-    const resolvedReligiosity = cleanTextOrNull(religiosity ?? spouseReligiosity);
-    const cleanFullName = cleanTextOrNull(fullName || name);
-    const cleanUsername = cleanTextOrNull(username);
-    const cleanProfession = cleanTextOrNull(profession);
-    const cleanMarital = cleanTextOrNull(maritalStatus);
-    const cleanWali = cleanTextOrNull(wali);
-    const cleanPartnerGender = cleanTextOrNull(partnerGender);
-
-    await client.query('BEGIN');
-
-    if (cleanGender || cleanFullName || cleanUsername) {
-      try {
-        await client.query(
-          `UPDATE users SET
-            gender = COALESCE($1, gender),
-            full_name = COALESCE($2, full_name),
-            username = COALESCE($3, username)
-           WHERE id = $4`,
-          [cleanGender, cleanFullName, cleanUsername, userId]
-        );
-      } catch (userColErr) {
-        if (userColErr.code !== '42703') throw userColErr;
-        if (cleanGender) {
-          await client.query('UPDATE users SET gender = $1 WHERE id = $2', [cleanGender, userId]);
-        }
-      }
-    }
-
-    const existing = await client.query('SELECT id FROM profiles WHERE user_id = $1', [userId]);
-
-    try {
-      if (existing.rows.length > 0) {
-        await client.query(
-          `UPDATE profiles SET
-            age = $1,
-            country = $2,
-            city = $3,
-            bio = $4,
-            hobbies = $5,
-            photo_url = $6,
-            blur_photo = $7,
-            spouse_age_min = $8,
-            spouse_age_max = $9,
-            spouse_religiosity = $10,
-            spouse_madhab = $11,
-            spouse_country = $12,
-            profession = $13,
-            marital_status = $14,
-            religiosity = $15,
-            wali = $16,
-            partner_gender = $17,
-            partner_traits = $18,
-            ideal_partner_description = $19,
-            updated_at = CURRENT_TIMESTAMP
-           WHERE user_id = $20`,
-          [
-            parsedAge,
-            cleanTextOrNull(country),
-            cleanTextOrNull(city),
-            cleanTextOrNull(bio),
-            hobbiesArr,
-            resolvedPhoto,
-            shouldBlur,
-            parsedMinAge,
-            parsedMaxAge,
-            cleanTextOrNull(spouseReligiosity),
-            cleanTextOrNull(spouseMadhab),
-            resolvedSpouseCountry,
-            cleanProfession,
-            cleanMarital,
-            resolvedReligiosity,
-            cleanWali,
-            cleanPartnerGender,
-            resolvedTraits,
-            resolvedIdeal,
-            userId
-          ]
-        );
-      } else {
-        await client.query(
-          `INSERT INTO profiles (
-            user_id, age, country, city, bio, hobbies, photo_url, blur_photo,
-            spouse_age_min, spouse_age_max, spouse_religiosity, spouse_madhab, spouse_country,
-            profession, marital_status, religiosity, wali, partner_gender, partner_traits, ideal_partner_description
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-          [
-            userId,
-            parsedAge,
-            cleanTextOrNull(country),
-            cleanTextOrNull(city),
-            cleanTextOrNull(bio),
-            hobbiesArr,
-            resolvedPhoto,
-            shouldBlur,
-            parsedMinAge,
-            parsedMaxAge,
-            cleanTextOrNull(spouseReligiosity),
-            cleanTextOrNull(spouseMadhab),
-            resolvedSpouseCountry,
-            cleanProfession,
-            cleanMarital,
-            resolvedReligiosity,
-            cleanWali,
-            cleanPartnerGender,
-            resolvedTraits,
-            resolvedIdeal
-          ]
-        );
-      }
-    } catch (colErr) {
-      if (colErr.code !== '42703') throw colErr;
-
-      if (existing.rows.length > 0) {
-        await client.query(
-          `UPDATE profiles SET
-            age = $1,
-            country = $2,
-            city = $3,
-            bio = $4,
-            photo_url = $5,
-            blur_photo = $6,
-            updated_at = CURRENT_TIMESTAMP
-           WHERE user_id = $7`,
-          [parsedAge, cleanTextOrNull(country), cleanTextOrNull(city), cleanTextOrNull(bio), resolvedPhoto, shouldBlur, userId]
-        );
-      } else {
-        await client.query(
-          `INSERT INTO profiles (
-            user_id, age, country, city, bio, photo_url, blur_photo
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [userId, parsedAge, cleanTextOrNull(country), cleanTextOrNull(city), cleanTextOrNull(bio), resolvedPhoto, shouldBlur]
-        );
-      }
-    }
-
-    const updatedUserRes = await client.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [userId]);
-    const updatedProfRes = await client.query('SELECT * FROM profiles WHERE user_id = $1 LIMIT 1', [userId]);
-
-    await client.query('COMMIT');
-    client.release();
-
-    const combinedUser = buildCombinedUserPayload(updatedUserRes.rows[0] || userRow, updatedProfRes.rows[0] || {});
-
-    return res.status(200).json({
-      success: true,
-      message: 'Onboarding completed successfully!',
-      user: combinedUser,
-      profile: combinedUser
-    });
-  } catch (err) {
-    try {
-      await client.query('ROLLBACK');
-    } catch (_) {}
-    client.release();
-
-    console.error('Onboarding Error:', err.message);
-    return res.status(500).json({ error: 'Server error saving profile setup.' });
-  }
-};
-
-// 1. Update Existing Profile Information
-exports.updateProfile = async (req, res) => {
-  try {
-    const userRow = await resolveTargetUser(req);
-    if (!userRow) {
-      return res.status(404).json({ error: 'User not found.' });
-    }
-
-    const userId = userRow.id;
-    const body = extractBody(req);
-    const {
-      age,
-      country,
-      city,
-      bio,
-      hobbies,
-      photoUrl,
-      avatar,
-      blurPhoto,
-      spouseAgeMin,
-      spouseAgeMax,
-      minAge,
-      maxAge,
-      spouseReligiosity,
-      spouseMadhab,
-      spouseCountry,
-      preferredCountry,
-      partnerTraits,
-      partnerGender,
-      idealPartnerDescription,
-      profession,
-      maritalStatus,
-      religiosity,
-      wali,
-      fullName,
-      name,
-      username,
-      gender
-    } = body;
-
-    const cleanGender = normalizeGender(gender);
-    const cleanFullName = cleanTextOrNull(fullName || name);
-    const cleanUsername = cleanTextOrNull(username);
-
-    if (cleanGender || cleanFullName || cleanUsername) {
-      try {
-        await pool.query(
-          `UPDATE users SET
-            gender = COALESCE($1, gender),
-            full_name = COALESCE($2, full_name),
-            username = COALESCE($3, username)
-           WHERE id = $4`,
-          [cleanGender, cleanFullName, cleanUsername, userId]
-        );
-      } catch (userColErr) {
-        if (userColErr.code !== '42703') throw userColErr;
-        if (cleanGender) {
-          await pool.query('UPDATE users SET gender = $1 WHERE id = $2', [cleanGender, userId]);
-        }
-      }
-    }
-
-    const parsedAge = parseOptionalInt(age);
-    const parsedMinAge = parseOptionalInt(spouseAgeMin ?? minAge);
-    const parsedMaxAge = parseOptionalInt(spouseAgeMax ?? maxAge);
-    const hasHobbies = hobbies !== undefined;
-    const hobbiesArr = hasHobbies ? normalizeHobbies(hobbies) : null;
-    const cleanBlur = typeof blurPhoto === 'boolean' ? blurPhoto : null;
-    const resolvedPhoto = cleanTextOrNull(photoUrl ?? avatar);
-    const resolvedIdeal = cleanTextOrNull(idealPartnerDescription);
-    const resolvedSpouseCountry = cleanTextOrNull(spouseCountry ?? preferredCountry);
-    const resolvedTraits = cleanTextOrNull(partnerTraits ?? spouseMadhab);
-    const resolvedReligiosity = cleanTextOrNull(religiosity ?? spouseReligiosity);
-    const cleanProfession = cleanTextOrNull(profession);
-    const cleanMarital = cleanTextOrNull(maritalStatus);
-    const cleanWali = cleanTextOrNull(wali);
-    const cleanPartnerGender = cleanTextOrNull(partnerGender);
-
-    const existing = await pool.query('SELECT id FROM profiles WHERE user_id = $1', [userId]);
-
-    if (existing.rows.length === 0) {
-      await pool.query(
-        `INSERT INTO profiles (user_id, age, country, city, bio, photo_url, blur_photo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          userId,
-          parsedAge,
-          cleanTextOrNull(country),
-          cleanTextOrNull(city),
-          cleanTextOrNull(bio),
-          resolvedPhoto,
-          cleanBlur ?? false
-        ]
-      );
-    }
-
-    try {
-      await pool.query(
+    if (exists) {
+      await clientOrPool.query(
         `UPDATE profiles SET
           age = COALESCE($1, age),
           country = COALESCE($2, country),
@@ -457,31 +155,68 @@ exports.updateProfile = async (req, res) => {
           updated_at = CURRENT_TIMESTAMP
          WHERE user_id = $20`,
         [
-          parsedAge,
-          cleanTextOrNull(country),
-          cleanTextOrNull(city),
-          cleanTextOrNull(bio),
-          hobbiesArr,
-          resolvedPhoto,
-          cleanBlur,
-          parsedMinAge,
-          parsedMaxAge,
-          cleanTextOrNull(spouseReligiosity),
-          cleanTextOrNull(spouseMadhab),
-          resolvedSpouseCountry,
-          cleanProfession,
-          cleanMarital,
-          resolvedReligiosity,
-          cleanWali,
-          cleanPartnerGender,
-          resolvedTraits,
-          resolvedIdeal,
+          fields.parsedAge,
+          fields.country,
+          fields.city,
+          fields.bio,
+          fields.hobbiesArr,
+          fields.resolvedPhoto,
+          fields.cleanBlur,
+          fields.parsedMinAge,
+          fields.parsedMaxAge,
+          fields.spouseReligiosity,
+          fields.spouseMadhab,
+          fields.resolvedSpouseCountry,
+          fields.cleanProfession,
+          fields.cleanMarital,
+          fields.resolvedReligiosity,
+          fields.cleanWali,
+          fields.cleanPartnerGender,
+          fields.resolvedTraits,
+          fields.resolvedIdeal,
           userId
         ]
       );
-    } catch (colErr) {
-      if (colErr.code !== '42703') throw colErr;
-      await pool.query(
+    } else {
+      await clientOrPool.query(
+        `INSERT INTO profiles (
+          user_id, age, country, city, bio, hobbies, photo_url, blur_photo,
+          spouse_age_min, spouse_age_max, spouse_religiosity, spouse_madhab, spouse_country,
+          profession, marital_status, religiosity, wali, partner_gender, partner_traits, ideal_partner_description
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        [
+          userId,
+          fields.parsedAge,
+          fields.country,
+          fields.city,
+          fields.bio,
+          fields.hobbiesArr || [],
+          fields.resolvedPhoto,
+          fields.cleanBlur ?? false,
+          fields.parsedMinAge,
+          fields.parsedMaxAge,
+          fields.spouseReligiosity,
+          fields.spouseMadhab,
+          fields.resolvedSpouseCountry,
+          fields.cleanProfession,
+          fields.cleanMarital,
+          fields.resolvedReligiosity,
+          fields.cleanWali,
+          fields.cleanPartnerGender,
+          fields.resolvedTraits,
+          fields.resolvedIdeal
+        ]
+      );
+    }
+    return;
+  } catch (err1) {
+    if (err1.code !== '42703') throw err1;
+  }
+
+  // Attempt 2: Core profile columns without extended columns or updated_at
+  try {
+    if (exists) {
+      await clientOrPool.query(
         `UPDATE profiles SET
           age = COALESCE($1, age),
           country = COALESCE($2, country),
@@ -489,15 +224,280 @@ exports.updateProfile = async (req, res) => {
           bio = COALESCE($4, bio),
           photo_url = COALESCE($5, photo_url),
           blur_photo = COALESCE($6, blur_photo),
-          updated_at = CURRENT_TIMESTAMP
-         WHERE user_id = $7`,
-        [parsedAge, cleanTextOrNull(country), cleanTextOrNull(city), cleanTextOrNull(bio), resolvedPhoto, cleanBlur, userId]
+          spouse_age_min = COALESCE($7, spouse_age_min),
+          spouse_age_max = COALESCE($8, spouse_age_max),
+          spouse_religiosity = COALESCE($9, spouse_religiosity),
+          spouse_madhab = COALESCE($10, spouse_madhab),
+          spouse_country = COALESCE($11, spouse_country)
+         WHERE user_id = $12`,
+        [
+          fields.parsedAge,
+          fields.country,
+          fields.city,
+          fields.bio,
+          fields.resolvedPhoto,
+          fields.cleanBlur,
+          fields.parsedMinAge,
+          fields.parsedMaxAge,
+          fields.spouseReligiosity,
+          fields.spouseMadhab,
+          fields.resolvedSpouseCountry,
+          userId
+        ]
+      );
+    } else {
+      await clientOrPool.query(
+        `INSERT INTO profiles (
+          user_id, age, country, city, bio, photo_url, blur_photo,
+          spouse_age_min, spouse_age_max, spouse_religiosity, spouse_madhab, spouse_country
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          userId,
+          fields.parsedAge,
+          fields.country,
+          fields.city,
+          fields.bio,
+          fields.resolvedPhoto,
+          fields.cleanBlur ?? false,
+          fields.parsedMinAge,
+          fields.parsedMaxAge,
+          fields.spouseReligiosity,
+          fields.spouseMadhab,
+          fields.resolvedSpouseCountry
+        ]
       );
     }
+    return;
+  } catch (err2) {
+    if (err2.code !== '42703') throw err2;
+  }
+
+  // Attempt 3: Minimal base profile columns
+  if (exists) {
+    await clientOrPool.query(
+      `UPDATE profiles SET
+        age = COALESCE($1, age),
+        country = COALESCE($2, country),
+        city = COALESCE($3, city),
+        bio = COALESCE($4, bio),
+        photo_url = COALESCE($5, photo_url),
+        blur_photo = COALESCE($6, blur_photo)
+       WHERE user_id = $7`,
+      [
+        fields.parsedAge,
+        fields.country,
+        fields.city,
+        fields.bio,
+        fields.resolvedPhoto,
+        fields.cleanBlur,
+        userId
+      ]
+    );
+  } else {
+    await clientOrPool.query(
+      `INSERT INTO profiles (user_id, age, country, city, bio, photo_url, blur_photo)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        userId,
+        fields.parsedAge,
+        fields.country,
+        fields.city,
+        fields.bio,
+        fields.resolvedPhoto,
+        fields.cleanBlur ?? false
+      ]
+    );
+  }
+}
+
+function buildFieldValues(body, defaultBlur = false) {
+  const {
+    age,
+    country,
+    city,
+    bio,
+    hobbies,
+    photoUrl,
+    avatar,
+    blurPhoto,
+    spouseAgeMin,
+    spouseAgeMax,
+    minAge,
+    maxAge,
+    spouseReligiosity,
+    spouseMadhab,
+    spouseCountry,
+    preferredCountry,
+    partnerTraits,
+    partnerGender,
+    idealPartnerDescription,
+    profession,
+    maritalStatus,
+    religiosity,
+    wali
+  } = body;
+
+  const hasHobbies = hobbies !== undefined;
+  const hobbiesArr = hasHobbies ? normalizeHobbies(hobbies) : null;
+  const cleanBlur = typeof blurPhoto === 'boolean' ? blurPhoto : defaultBlur;
+
+  return {
+    parsedAge: parseOptionalInt(age),
+    country: cleanTextOrNull(country),
+    city: cleanTextOrNull(city),
+    bio: cleanTextOrNull(bio),
+    hobbiesArr,
+    resolvedPhoto: cleanTextOrNull(photoUrl ?? avatar),
+    cleanBlur,
+    parsedMinAge: parseOptionalInt(spouseAgeMin ?? minAge),
+    parsedMaxAge: parseOptionalInt(spouseAgeMax ?? maxAge),
+    spouseReligiosity: cleanTextOrNull(spouseReligiosity),
+    spouseMadhab: cleanTextOrNull(spouseMadhab),
+    resolvedSpouseCountry: cleanTextOrNull(spouseCountry ?? preferredCountry),
+    cleanProfession: cleanTextOrNull(profession),
+    cleanMarital: cleanTextOrNull(maritalStatus),
+    resolvedReligiosity: cleanTextOrNull(religiosity ?? spouseReligiosity),
+    cleanWali: cleanTextOrNull(wali),
+    cleanPartnerGender: cleanTextOrNull(partnerGender),
+    resolvedTraits: cleanTextOrNull(partnerTraits ?? spouseMadhab),
+    resolvedIdeal: cleanTextOrNull(idealPartnerDescription)
+  };
+}
+
+// 0. Fetch Logged-In User + Profile Data
+exports.getProfile = async (req, res) => {
+  try {
+    const userRow = await resolveTargetUser(req);
+    if (!userRow) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const profRes = await pool.query(
+      'SELECT * FROM profiles WHERE user_id = $1 LIMIT 1',
+      [userRow.id]
+    );
+    const profileRow = profRes.rows[0] || {};
+    const combinedUser = buildCombinedUserPayload(userRow, profileRow);
+
+    return res.status(200).json({
+      success: true,
+      user: combinedUser,
+      profile: combinedUser
+    });
+  } catch (err) {
+    console.error('Get Profile Error:', err.code, err.message, err.detail || '');
+    return res.status(500).json({ error: 'Server error loading profile.' });
+  }
+};
+
+exports.completeOnboarding = async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    const userRow = await resolveTargetUser(req);
+    if (!userRow) {
+      client.release();
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const userId = userRow.id;
+    const body = extractBody(req);
+    const cleanGender = normalizeGender(body.gender);
+    const cleanFullName = cleanTextOrNull(body.fullName || body.name);
+    const cleanUsername = cleanTextOrNull(body.username);
+    const fields = buildFieldValues(body, false);
+
+    await client.query('BEGIN');
+
+    if (cleanGender || cleanFullName || cleanUsername) {
+      try {
+        await client.query(
+          `UPDATE users SET
+            gender = COALESCE($1, gender),
+            full_name = COALESCE($2, full_name),
+            username = COALESCE($3, username)
+           WHERE id = $4`,
+          [cleanGender, cleanFullName, cleanUsername, userId]
+        );
+      } catch (userColErr) {
+        if (userColErr.code !== '42703') throw userColErr;
+        if (cleanGender) {
+          await client.query('UPDATE users SET gender = $1 WHERE id = $2', [cleanGender, userId]);
+        }
+      }
+    }
+
+    await upsertProfileFlexible(client, userId, fields);
+
+    const updatedUserRes = await client.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [userId]);
+    const updatedProfRes = await client.query('SELECT * FROM profiles WHERE user_id = $1 LIMIT 1', [userId]);
+
+    await client.query('COMMIT');
+    client.release();
+
+    const combinedUser = buildCombinedUserPayload(
+      updatedUserRes.rows[0] || userRow,
+      updatedProfRes.rows[0] || {}
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: 'Onboarding completed successfully!',
+      user: combinedUser,
+      profile: combinedUser
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    client.release();
+
+    console.error('Onboarding Error:', err.code, err.message, err.detail || '');
+    return res.status(500).json({ error: 'Server error saving profile setup.' });
+  }
+};
+
+// 1. Update Existing Profile Information
+exports.updateProfile = async (req, res) => {
+  try {
+    const userRow = await resolveTargetUser(req);
+    if (!userRow) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const userId = userRow.id;
+    const body = extractBody(req);
+    const cleanGender = normalizeGender(body.gender);
+    const cleanFullName = cleanTextOrNull(body.fullName || body.name);
+    const cleanUsername = cleanTextOrNull(body.username);
+    const fields = buildFieldValues(body, null);
+
+    if (cleanGender || cleanFullName || cleanUsername) {
+      try {
+        await pool.query(
+          `UPDATE users SET
+            gender = COALESCE($1, gender),
+            full_name = COALESCE($2, full_name),
+            username = COALESCE($3, username)
+           WHERE id = $4`,
+          [cleanGender, cleanFullName, cleanUsername, userId]
+        );
+      } catch (userColErr) {
+        if (userColErr.code !== '42703') throw userColErr;
+        if (cleanGender) {
+          await pool.query('UPDATE users SET gender = $1 WHERE id = $2', [cleanGender, userId]);
+        }
+      }
+    }
+
+    await upsertProfileFlexible(pool, userId, fields);
 
     const updatedUserRes = await pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [userId]);
     const updatedProfRes = await pool.query('SELECT * FROM profiles WHERE user_id = $1 LIMIT 1', [userId]);
-    const combinedUser = buildCombinedUserPayload(updatedUserRes.rows[0] || userRow, updatedProfRes.rows[0] || {});
+    const combinedUser = buildCombinedUserPayload(
+      updatedUserRes.rows[0] || userRow,
+      updatedProfRes.rows[0] || {}
+    );
 
     return res.status(200).json({
       success: true,
@@ -506,7 +506,7 @@ exports.updateProfile = async (req, res) => {
       profile: combinedUser
     });
   } catch (err) {
-    console.error('Update Profile Error:', err.message);
+    console.error('Update Profile Error:', err.code, err.message, err.detail || '');
     return res.status(500).json({ error: 'Server error updating profile.' });
   }
 };
@@ -533,7 +533,7 @@ exports.deleteMyAccount = async (req, res) => {
       message: 'Account and all associated data deleted permanently.'
     });
   } catch (err) {
-    console.error('Delete Account Error:', err.message);
+    console.error('Delete Account Error:', err.code, err.message, err.detail || '');
     return res.status(500).json({ error: 'Server error deleting account.' });
   }
 };
