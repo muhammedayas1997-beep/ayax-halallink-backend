@@ -17,6 +17,7 @@ const postRoutes = require('./routes/postRoutes');
 const profileRoutes = require('./routes/profileRoutes');
 const moderationRoutes = require('./routes/moderationRoutes');
 const webhookRoutes = require('./routes/webhookRoutes');
+const notificationsRoutes = require('./routes/notifications');
 
 const app = express();
 const server = http.createServer(app);
@@ -25,7 +26,8 @@ const io = new Server(server, {
 });
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(middleware.handle(i18next));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -38,9 +40,12 @@ app.use('/api/moderation', moderationRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/matches', matchRoutes);
+app.use('/api/notifications', notificationsRoutes);
+
 app.get('/', (req, res) => {
   res.status(200).json({ status: 'ok', service: 'halalmate-backend' });
 });
+
 // Real-Time Chat with Automatic Translation & Wali Monitoring Support
 io.on('connection', (socket) => {
   console.log(`User connected: ${socket.id}`);
@@ -78,7 +83,3 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`HalalMate Server & Chat running on port: ${PORT}`);
 });
-// Mount notifications route
-const notificationsRoutes = require('./routes/notifications');
-app.use('/api/notifications', notificationsRoutes);
-

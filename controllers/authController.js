@@ -95,6 +95,125 @@ const generateToken = (userId, email, isSuspended = false) => {
   );
 };
 
+async function fetchUserWithProfileById(userId) {
+  try {
+    const res = await pool.query(
+      `SELECT
+        u.*,
+        p.age AS prof_age,
+        p.country AS prof_country,
+        p.city AS prof_city,
+        p.bio AS prof_bio,
+        p.hobbies AS prof_hobbies,
+        p.photo_url AS prof_photo_url,
+        p.blur_photo AS prof_blur_photo,
+        p.spouse_age_min AS prof_spouse_age_min,
+        p.spouse_age_max AS prof_spouse_age_max,
+        p.spouse_religiosity AS prof_spouse_religiosity,
+        p.spouse_madhab AS prof_spouse_madhab,
+        p.spouse_country AS prof_spouse_country,
+        p.profession AS prof_profession,
+        p.marital_status AS prof_marital_status,
+        p.religiosity AS prof_religiosity,
+        p.wali AS prof_wali,
+        p.partner_gender AS prof_partner_gender,
+        p.partner_traits AS prof_partner_traits,
+        p.ideal_partner_description AS prof_ideal_partner_description
+       FROM users u
+       LEFT JOIN profiles p ON u.id = p.user_id
+       WHERE u.id = $1
+       LIMIT 1`,
+      [userId]
+    );
+    return res.rows[0] || null;
+  } catch (colErr) {
+    if (colErr.code !== '42703') throw colErr;
+
+    const fallbackRes = await pool.query(
+      `SELECT
+        u.*,
+        p.age AS prof_age,
+        p.country AS prof_country,
+        p.city AS prof_city,
+        p.bio AS prof_bio,
+        p.hobbies AS prof_hobbies,
+        p.photo_url AS prof_photo_url,
+        p.blur_photo AS prof_blur_photo,
+        p.spouse_age_min AS prof_spouse_age_min,
+        p.spouse_age_max AS prof_spouse_age_max,
+        p.spouse_religiosity AS prof_spouse_religiosity,
+        p.spouse_madhab AS prof_spouse_madhab,
+        p.spouse_country AS prof_spouse_country
+       FROM users u
+       LEFT JOIN profiles p ON u.id = p.user_id
+       WHERE u.id = $1
+       LIMIT 1`,
+      [userId]
+    );
+    return fallbackRes.rows[0] || null;
+  }
+}
+
+function buildAuthUserResponse(row, fallbackLang = 'en') {
+  const cleanEmail = String(row.email || '').trim().toLowerCase();
+  const isSuperAdmin = cleanEmail === SUPER_ADMIN_EMAIL;
+  const pts = Number(row.points_balance ?? row.points ?? (isSuperAdmin ? 150000 : 100)) || 0;
+  const photo =
+    row.prof_photo_url ||
+    row.photo_url ||
+    row.avatar ||
+    null;
+
+  const minAge = row.prof_spouse_age_min ?? row.spouse_age_min ?? 18;
+  const maxAge = row.prof_spouse_age_max ?? row.spouse_age_max ?? 45;
+  const preferredCountry = row.prof_spouse_country ?? row.spouse_country ?? '';
+  const partnerTraits = row.prof_partner_traits ?? row.prof_spouse_madhab ?? row.spouse_madhab ?? '';
+  const idealPartnerDescription =
+    row.prof_ideal_partner_description ??
+    row.ideal_partner_description ??
+    '';
+
+  return {
+    id: row.id,
+    full_name: row.full_name,
+    fullName: row.full_name,
+    name: row.full_name,
+    username: row.username || '',
+    email: row.email,
+    gender: row.gender,
+    preferred_language: row.preferred_language || fallbackLang,
+    points_balance: pts,
+    points: pts,
+    is_verified: Boolean(row.is_verified),
+    is_suspended: Boolean(row.is_suspended),
+    role: isSuperAdmin ? 'super_admin' : (row.role || 'user'),
+    isSuperAdmin,
+    age: row.prof_age ?? row.age ?? '',
+    country: row.prof_country ?? row.country ?? '',
+    city: row.prof_city ?? row.city ?? '',
+    profession: row.prof_profession ?? row.profession ?? '',
+    maritalStatus: row.prof_marital_status ?? row.marital_status ?? 'Single (Never Married)',
+    religiosity: row.prof_religiosity ?? row.prof_spouse_religiosity ?? row.spouse_religiosity ?? '',
+    wali: row.prof_wali ?? row.wali ?? '',
+    bio: row.prof_bio ?? row.bio ?? '',
+    hobbies: Array.isArray(row.prof_hobbies) ? row.prof_hobbies : [],
+    avatar: photo,
+    photoUrl: photo,
+    blurPhoto: Boolean(row.prof_blur_photo),
+    partnerGender: row.prof_partner_gender ?? 'Opposite Gender (Halal Spouse)',
+    minAge,
+    maxAge,
+    spouseAgeMin: minAge,
+    spouseAgeMax: maxAge,
+    preferredCountry,
+    spouseCountry: preferredCountry,
+    partnerTraits,
+    spouseMadhab: row.prof_spouse_madhab ?? row.spouse_madhab ?? '',
+    spouseReligiosity: row.prof_spouse_religiosity ?? row.spouse_religiosity ?? '',
+    idealPartnerDescription
+  };
+}
+
 // Register User
 exports.registerUser = async (req, res) => {
   try {
@@ -151,27 +270,13 @@ exports.registerUser = async (req, res) => {
     }
 
     const row = newUser.rows[0];
-    const isSuperAdmin = cleanEmail === SUPER_ADMIN_EMAIL;
+    const combinedRow = (await fetchUserWithProfileById(row.id)) || row;
     const token = generateToken(row.id, row.email, Boolean(row.is_suspended));
-    const pts = Number(row.points_balance ?? 100) || 100;
 
     return res.status(201).json({
       message: req.t ? req.t('register_success') : 'Registration successful.',
       token,
-      user: {
-        id: row.id,
-        full_name: row.full_name,
-        name: row.full_name,
-        email: row.email,
-        gender: row.gender,
-        preferred_language: row.preferred_language || preferredLanguage || 'en',
-        points_balance: pts,
-        points: pts,
-        is_verified: Boolean(row.is_verified),
-        is_suspended: Boolean(row.is_suspended),
-        role: isSuperAdmin ? 'super_admin' : 'user',
-        isSuperAdmin
-      }
+      user: buildAuthUserResponse(combinedRow, preferredLanguage || 'en')
     });
   } catch (err) {
     console.error('Register User Error:', err.message);
@@ -214,27 +319,13 @@ exports.loginUser = async (req, res) => {
       });
     }
 
-    const isSuperAdmin = cleanEmail === SUPER_ADMIN_EMAIL;
+    const combinedRow = (await fetchUserWithProfileById(user.id)) || user;
     const token = generateToken(user.id, user.email, Boolean(user.is_suspended));
-    const pts = Number(user.points_balance ?? user.points ?? 0) || 0;
 
     return res.status(200).json({
       message: req.t ? req.t('login_success') : 'Login successful.',
       token,
-      user: {
-        id: user.id,
-        full_name: user.full_name,
-        name: user.full_name,
-        email: user.email,
-        gender: user.gender,
-        preferred_language: user.preferred_language || 'en',
-        points_balance: pts,
-        points: pts,
-        is_verified: Boolean(user.is_verified),
-        is_suspended: Boolean(user.is_suspended),
-        role: isSuperAdmin ? 'super_admin' : 'user',
-        isSuperAdmin
-      }
+      user: buildAuthUserResponse(combinedRow, user.preferred_language || 'en')
     });
   } catch (err) {
     console.error('Login User Error:', err.message);
