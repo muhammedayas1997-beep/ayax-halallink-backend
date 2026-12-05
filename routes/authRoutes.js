@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { handleAppleSignIn } = require("../controllers/appleAuthController");
 const nodemailer = require('nodemailer');
 
 const router = express.Router();
@@ -36,18 +37,18 @@ async function sendPasswordResetEmail({ toEmail, resetToken, resetUrl }) {
   const fromAddress = process.env.MAIL_FROM || process.env.SMTP_USER;
 
   await transporter.sendMail({
-    from: `"Jaliq Nikah" <${fromAddress}>`,
+    from: `"HalalMate" <${fromAddress}>`,
     to: toEmail,
-    subject: 'Jaliq Nikah — Password Reset Instructions',
+    subject: 'HalalMate — Password Reset Instructions',
     text:
       `Assalamu Alaikum,\n\n` +
-      `We received a request to reset your Jaliq Nikah password.\n` +
+      `We received a request to reset your HalalMate password.\n` +
       `Reset Token: ${resetToken}\n` +
       `Reset Link: ${resetUrl}\n\n` +
       `This token expires in 30 minutes. If you did not request this, please ignore this email.`,
     html: `
       <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #0f172a;">
-        <h2 style="color: #0E6B50;">Jaliq Nikah Password Reset</h2>
+        <h2 style="color: #0E6B50;">HalalMate Password Reset</h2>
         <p>We received a request to reset your password.</p>
         <p><strong>Reset Token:</strong> <code>${resetToken}</code></p>
         <p>Or open this link: <a href="${resetUrl}">${resetUrl}</a></p>
@@ -65,8 +66,8 @@ async function defaultForgotPasswordHandler(req, res) {
       return res.status(400).json({ error: 'Please provide a valid email address.' });
     }
 
-    const user = global.__JALIQ_USERS__
-      ? global.__JALIQ_USERS__.find((u) => String(u.email || '').toLowerCase() === rawEmail)
+    const user = global.__HALALMATE_USERS__
+      ? global.__HALALMATE_USERS__.find((u) => String(u.email || '').toLowerCase() === rawEmail)
       : null;
 
     if (user) {
@@ -80,7 +81,7 @@ async function defaultForgotPasswordHandler(req, res) {
       });
 
       const frontendBase = (
-        process.env.FRONTEND_URL || 'https://jaliq-nikah.example.com'
+        process.env.FRONTEND_URL || 'https://halalmate-nikah.example.com'
       ).replace(/\/+$/, '');
       const resetUrl = `${frontendBase}/reset-password?email=${encodeURIComponent(
         rawEmail
@@ -124,8 +125,8 @@ async function defaultResetPasswordHandler(req, res) {
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    if (global.__JALIQ_USERS__) {
-      const user = global.__JALIQ_USERS__.find(
+    if (global.__HALALMATE_USERS__) {
+      const user = global.__HALALMATE_USERS__.find(
         (u) => String(u.email || '').toLowerCase() === email
       );
       if (user) {
@@ -155,6 +156,8 @@ router.post(
   '/reset-password',
   typeof resetPassword === 'function' ? resetPassword : defaultResetPasswordHandler
 );
+router.post("/oauth", handleAppleSignIn);
+router.post("/apple", handleAppleSignIn);
 
 // Optional helper endpoint don duba mai shiga yanzu idan akwai Bearer token
 if (typeof authMiddleware === 'function') {

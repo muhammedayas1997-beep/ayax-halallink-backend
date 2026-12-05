@@ -95,7 +95,7 @@ async function notifyOnBankPaid(db, req, { user, amount, currency = "USD", bankN
     userId,
     type: "payment",
     lang: getRequestLang(req, user),
-    actorName: "Jaliq Payout Desk",
+    actorName: "HalalMate Payout Desk",
     preview: previewText.slice(0, 140),
     referenceId: withdrawalId || txRef || userId
   });

@@ -1,1 +1,1 @@
-# jaliq-backend
+# halalmate-backend

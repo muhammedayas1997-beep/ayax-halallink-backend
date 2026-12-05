@@ -275,7 +275,7 @@ router.post('/payouts/:withdrawalId/paid-alert', authMiddleware, requireSuperAdm
     const cleanTag = String(updated.userHandle || '').replace(/^@/, '');
     await prisma.chatMessage.create({
       data: {
-        threadKey: `jaliq_chat_thread_${cleanTag}`,
+        threadKey: `halalmate_chat_thread_${cleanTag}`,
         senderHandle: '@admin_desk',
         recipientHandle: updated.userHandle,
         senderName: 'Master Admin • Payout Desk',

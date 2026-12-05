@@ -55,18 +55,18 @@ const sendPasswordResetEmail = async ({ toEmail, resetCode, resetToken }) => {
   const fromAddress = process.env.MAIL_FROM || process.env.SMTP_USER;
 
   await transporter.sendMail({
-    from: `"Jaliq Nikah" <${fromAddress}>`,
+    from: `"HalalMate" <${fromAddress}>`,
     to: toEmail,
-    subject: 'Jaliq Nikah — Password Reset Code',
+    subject: 'HalalMate — Password Reset Code',
     text:
       `Assalamu Alaikum,\n\n` +
-      `We received a request to reset your Jaliq Nikah password.\n` +
+      `We received a request to reset your HalalMate password.\n` +
       `Reset Code: ${resetCode}\n` +
       `Reset Token: ${resetToken}\n\n` +
       `This code expires in 30 minutes. If you did not request this, please ignore this email.`,
     html: `
       <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #0f172a;">
-        <h2 style="color: #0E6B50;">Jaliq Nikah Password Reset</h2>
+        <h2 style="color: #0E6B50;">HalalMate Password Reset</h2>
         <p>We received a request to reset your password.</p>
         <p><strong>Reset Code:</strong> <span style="font-size:18px;font-weight:bold;letter-spacing:2px;">${resetCode}</span></p>
         <p><strong>Reset Token:</strong> <code>${resetToken}</code></p>
@@ -90,7 +90,7 @@ const generateToken = (userId, email, isSuspended = false) => {
       isSuperAdmin,
       isSuspended: Boolean(isSuspended)
     },
-    process.env.JWT_SECRET || 'jaliq_super_secret_key',
+    process.env.JWT_SECRET || 'halalmate_super_secret_key',
     { expiresIn: '30d' }
   );
 };

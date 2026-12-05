@@ -2,19 +2,19 @@
 const NOTIFICATION_TEMPLATES = {
   welcome: {
     ha: {
-      title: "Barka da zuwa Jaliq!",
+      title: "Barka da zuwa HalalMate!",
       message: "An kirkiri account dinku cikin nasara. Fara bibiya, post, da tattaunawa."
     },
     en: {
-      title: "Welcome to Jaliq!",
+      title: "Welcome to HalalMate!",
       message: "Your account has been created successfully. Start connecting, posting, and chatting."
     },
     ar: {
-      title: "مرحبًا بك في Jaliq!",
+      title: "مرحبًا بك في HalalMate!",
       message: "تم إنشاء حسابك بنجاح. ابدأ بالنشر والتفاعل والمراسلة."
     },
     fr: {
-      title: "Bienvenue sur Jaliq !",
+      title: "Bienvenue sur HalalMate !",
       message: "Votre compte a été créé avec succès. Commencez à publier, aimer et discuter."
     }
   },

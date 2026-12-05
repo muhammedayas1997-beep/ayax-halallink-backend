@@ -8,7 +8,7 @@ async function insertNotificationRow(db, payload) {
     userId,
     actorId = null,
     type = 'general',
-    title = 'Jaliq Nikah Notification',
+    title = 'HalalMate Notification',
     message = '',
     referenceId = null,
     targetHandle = null,
@@ -72,7 +72,7 @@ exports.notifyOnLike = async (db, req, { post, postOwner, liker }) => {
     return null;
   }
 
-  const likerName = liker.full_name || liker.email || 'A Jaliq member';
+  const likerName = liker.full_name || liker.email || 'A HalalMate member';
   const rawTitle = 'New Like on Your Post';
   const rawMessage = `${likerName} liked your post.`;
 
@@ -94,7 +94,7 @@ exports.notifyOnComment = async (db, req, { post, postOwner, commenter, commentT
     return null;
   }
 
-  const commenterName = commenter.full_name || commenter.email || 'A Jaliq member';
+  const commenterName = commenter.full_name || commenter.email || 'A HalalMate member';
   const snippet = commentText ? `: "${String(commentText).slice(0, 80)}"` : '.';
   const rawTitle = 'New Comment on Your Post';
   const rawMessage = `${commenterName} commented on your post${snippet}`;

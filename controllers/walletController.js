@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 
-// Jaliq Charge Configuration
+// HalalMate Charge Configuration
 const CHARGES = {
   chat_message: 2,        // 2 points per chat message
   photo_send: 5,          // 5 points per photo sent
@@ -201,7 +201,7 @@ exports.sendGift = async (req, res) => {
   }
 };
 
-// 3. Request Cash Out (60% to User, 40% to Jaliq Platform)
+// 3. Request Cash Out (60% to User, 40% to HalalMate Platform)
 exports.requestWithdrawal = async (req, res) => {
   const client = await pool.connect();
 

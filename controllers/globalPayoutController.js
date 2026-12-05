@@ -60,7 +60,7 @@ exports.requestGlobalWithdrawal = async (req, res) => {
     const userRow = userRes.rows[0];
     const currentBalance = Number(userRow.points_balance ?? 0) || 0;
     const userEmail = userRow.email;
-    const userName = userRow.full_name || userEmail || 'Jaliq Member';
+    const userName = userRow.full_name || userEmail || 'HalalMate Member';
     const userHandle = `@${String(userEmail || 'member').split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_')}`;
 
     if (currentBalance < numericPoints) {

@@ -12,7 +12,7 @@ function normalizeHandle(raw, fallbackEmail = '') {
 function formatAdminUserRow(row) {
   const isSuspended = Boolean(row.is_suspended);
   const pts = Number(row.points_balance ?? row.points ?? 0) || 0;
-  const fullName = row.full_name || row.name || 'Jaliq Member';
+  const fullName = row.full_name || row.name || 'HalalMate Member';
   const handle = normalizeHandle(row.username, row.email);
 
   return {
@@ -25,7 +25,7 @@ function formatAdminUserRow(row) {
     country: row.country || 'Nigeria',
     city: row.city || '',
     age: row.age ?? null,
-    bio: row.bio || 'Registered Jaliq user.',
+    bio: row.bio || 'Registered HalalMate user.',
     gender: row.gender || null,
     points: pts,
     points_balance: pts,

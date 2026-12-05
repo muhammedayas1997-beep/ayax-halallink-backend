@@ -10,7 +10,7 @@ const pool = new Pool({
 });
 
 pool.on('connect', () => {
-  console.log('An yi nasarar haɗa database na Jaliq da Neon PostgreSQL!');
+  console.log('An yi nasarar haɗa database na HalalMate da Neon PostgreSQL!');
 });
 
 module.exports = pool;

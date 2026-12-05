@@ -81,7 +81,7 @@ async function handleAppleSignIn(req, res) {
       String(bodyFullName || "").trim() ||
       user?.fullName ||
       finalEmail.split("@")[0] ||
-      "Jaliq Nikah Member";
+      "HalalMate Member";
 
     if (!user) {
       const randomPassword = crypto.randomBytes(24).toString("hex");

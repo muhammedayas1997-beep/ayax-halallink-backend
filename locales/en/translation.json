@@ -1,8 +1,8 @@
 {
   "user_exists": "An account with this email already exists.",
-  "register_success": "Jaliq registration successful!",
+  "register_success": "HalalMate registration successful!",
   "invalid_credentials": "Invalid email or password.",
-  "login_success": "Welcome back to Jaliq!",
+  "login_success": "Welcome back to HalalMate!",
   "unauthorized": "Access denied. No valid token provided.",
   "profile_updated": "Your Halal matchmaking profile has been updated.",
   "like_recorded": "Interest sent successfully.",

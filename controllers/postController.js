@@ -108,7 +108,7 @@ exports.getFeed = async (req, res) => {
 
     const formattedPosts = result.rows.map((p) => {
       const postId = p.post_id || p.id;
-      const authorName = p.full_name || 'Jaliq Member';
+      const authorName = p.full_name || 'HalalMate Member';
       return {
         id: postId,
         post_id: postId,
