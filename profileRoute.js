@@ -3,7 +3,6 @@ const router = express.Router();
 const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
 
-// Idan kuna da auth middleware na JWT, ku haɗa shi a nan
 function optionalAuth(req, res, next) {
   const authHeader = req.headers.authorization || "";
   if (authHeader.startsWith("Bearer ")) {
