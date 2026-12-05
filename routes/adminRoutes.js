@@ -9,12 +9,39 @@ const {
 } = require('../controllers/adminController');
 
 const { Pool } = require('pg');
-const { PrismaPg } = require('@prisma/adapter-pg');
 const { PrismaClient } = require('@prisma/client');
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
+let PrismaPg = null;
+try {
+  ({ PrismaPg } = require('@prisma/adapter-pg'));
+} catch (_) {
+  // Optional adapter; fallback to standard PrismaClient
+}
+
+const connectionString = process.env.DATABASE_URL;
+const pool = connectionString
+  ? new Pool({
+      connectionString,
+      ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : undefined
+    })
+  : null;
+
+let prisma = null;
+try {
+  if (PrismaPg && pool) {
+    const adapter = new PrismaPg(pool);
+    prisma = new PrismaClient({ adapter });
+  } else {
+    prisma = new PrismaClient();
+  }
+} catch (prismaErr) {
+  console.warn('PrismaClient init fallback:', prismaErr.message);
+  try {
+    prisma = new PrismaClient();
+  } catch (_) {
+    prisma = null;
+  }
+}
 
 // Optional Super Admin guard (yana barin token mai sahihanci ya wuce idan ba a sa role a token ba)
 function requireSuperAdmin(req, res, next) {
@@ -35,6 +62,28 @@ function requireSuperAdmin(req, res, next) {
   return res.status(403).json({ error: 'Super Admin access required.' });
 }
 
+async function safeFindMany(modelDelegate, args) {
+  if (!modelDelegate || typeof modelDelegate.findMany !== 'function') return [];
+  try {
+    return await modelDelegate.findMany(args);
+  } catch (err) {
+    console.warn('Admin history query skipped:', err.message);
+    return [];
+  }
+}
+
+async function safeCreateAuditLog(data) {
+  if (!prisma || !prisma.adminAuditLog || typeof prisma.adminAuditLog.create !== 'function') {
+    return null;
+  }
+  try {
+    return await prisma.adminAuditLog.create({ data });
+  } catch (err) {
+    console.warn('Audit log skipped:', err.message);
+    return null;
+  }
+}
+
 // Tsoffin routes na Users & Points
 router.get('/users', authMiddleware, requireSuperAdmin, getAllUsers);
 router.delete('/users/:userId', authMiddleware, requireSuperAdmin, deleteUser);
@@ -44,33 +93,47 @@ router.post('/grant-points', authMiddleware, requireSuperAdmin, grantPointsToUse
 // 1. Ɗauko post history, comments, chat history, withdrawals, notifications, da admin audit history
 router.get('/history/bootstrap', authMiddleware, requireSuperAdmin, async (req, res) => {
   try {
+    if (!prisma) {
+      return res.status(200).json({
+        success: true,
+        posts: [],
+        messages: [],
+        withdrawals: [],
+        notifications: [],
+        history: []
+      });
+    }
+
     const [posts, messages, withdrawals, notifications, history] = await Promise.all([
-      prisma.post.findMany({
+      safeFindMany(prisma.post, {
         orderBy: { createdAt: 'desc' },
         include: { commentsList: { orderBy: { createdAt: 'asc' } } }
       }),
-      prisma.chatMessage.findMany({ orderBy: { createdAt: 'asc' } }),
-      prisma.withdrawal.findMany({ orderBy: { createdAt: 'desc' } }),
-      prisma.notification.findMany({ orderBy: { createdAt: 'desc' } }),
-      prisma.adminAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 250 })
+      safeFindMany(prisma.chatMessage, { orderBy: { createdAt: 'asc' } }),
+      safeFindMany(prisma.withdrawal, { orderBy: { createdAt: 'desc' } }),
+      safeFindMany(prisma.notification, { orderBy: { createdAt: 'desc' } }),
+      safeFindMany(prisma.adminAuditLog, { orderBy: { createdAt: 'desc' }, take: 250 })
     ]);
 
-    const formattedPosts = posts.map((p) => ({
-      id: p.id,
-      author: p.author,
-      handle: p.handle,
-      category: p.category,
-      content: p.content,
-      likes: p.likes,
-      time: p.createdAt.toLocaleString(),
-      comments: p.commentsList.length,
-      commentsList: p.commentsList.map((c) => ({
-        id: c.id,
-        author: c.author,
-        text: c.text,
-        time: c.createdAt.toLocaleString()
-      }))
-    }));
+    const formattedPosts = posts.map((p) => {
+      const commentsArr = Array.isArray(p.commentsList) ? p.commentsList : [];
+      return {
+        id: p.id,
+        author: p.author,
+        handle: p.handle,
+        category: p.category,
+        content: p.content,
+        likes: p.likes ?? 0,
+        time: p.createdAt ? new Date(p.createdAt).toLocaleString() : '',
+        comments: commentsArr.length,
+        commentsList: commentsArr.map((c) => ({
+          id: c.id,
+          author: c.author,
+          text: c.text,
+          time: c.createdAt ? new Date(c.createdAt).toLocaleString() : ''
+        }))
+      };
+    });
 
     return res.status(200).json({
       success: true,
@@ -103,12 +166,10 @@ router.post('/posts', authMiddleware, requireSuperAdmin, async (req, res) => {
       }
     });
 
-    await prisma.adminAuditLog.create({
-      data: {
-        category: 'Post History',
-        summary: `Created post by ${post.author}`,
-        details: post.content
-      }
+    await safeCreateAuditLog({
+      category: 'Post History',
+      summary: `Created post by ${post.author}`,
+      details: post.content
     });
 
     return res.status(201).json({ success: true, post });
@@ -135,12 +196,10 @@ router.post('/posts/:postId/comments', authMiddleware, requireSuperAdmin, async 
       }
     });
 
-    await prisma.adminAuditLog.create({
-      data: {
-        category: 'Comment History',
-        summary: `Commented on post ${postId}`,
-        details: comment.text
-      }
+    await safeCreateAuditLog({
+      category: 'Comment History',
+      summary: `Commented on post ${postId}`,
+      details: comment.text
     });
 
     return res.status(201).json({ success: true, comment });
@@ -225,12 +284,10 @@ router.post('/payouts/:withdrawalId/paid-alert', authMiddleware, requireSuperAdm
       }
     });
 
-    await prisma.adminAuditLog.create({
-      data: {
-        category: 'Bank Paid Alert',
-        summary: `Marked $${updated.amountUsd} Paid to ${updated.userName}`,
-        details: `${updated.bankName} • ${updated.accountNumber} • Ref ${txRef}`
-      }
+    await safeCreateAuditLog({
+      category: 'Bank Paid Alert',
+      summary: `Marked $${updated.amountUsd} Paid to ${updated.userName}`,
+      details: `${updated.bankName} • ${updated.accountNumber} • Ref ${txRef}`
     });
 
     return res.status(200).json({ success: true, withdrawal: updated, message: msg });
