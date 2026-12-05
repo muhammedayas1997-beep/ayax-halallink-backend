@@ -177,7 +177,7 @@ function buildFieldValues(body, defaultBlur = false) {
 
 async function upsertProfileFlexible(clientOrPool, userId, fields) {
   const existing = await clientOrPool.query(
-    'SELECT id FROM profiles WHERE user_id = $1 LIMIT 1',
+    'SELECT user_id FROM profiles WHERE user_id = $1 LIMIT 1',
     [userId]
   );
   const exists = existing.rows.length > 0;
