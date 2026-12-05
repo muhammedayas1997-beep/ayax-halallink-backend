@@ -1,10 +1,8 @@
-const crypto = require("crypto");
+﻿const crypto = require("crypto");
 const appleSignin = require("apple-signin-auth");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { PrismaClient } = require("@prisma/client");
-
-const prisma = new PrismaClient();
+const prisma = require("../prismaClient");
 
 function signAppToken(user) {
   return jwt.sign(

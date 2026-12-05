@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/authMiddleware');
 const {
@@ -9,8 +9,6 @@ const {
 } = require('../controllers/adminController');
 
 const { Pool } = require('pg');
-const { PrismaClient } = require('@prisma/client');
-
 let PrismaPg = null;
 try {
   ({ PrismaPg } = require('@prisma/adapter-pg'));
@@ -90,7 +88,7 @@ router.delete('/users/:userId', authMiddleware, requireSuperAdmin, deleteUser);
 router.put('/users/override', authMiddleware, requireSuperAdmin, adminOverrideUser);
 router.post('/grant-points', authMiddleware, requireSuperAdmin, grantPointsToUser);
 
-// 1. Ɗauko post history, comments, chat history, withdrawals, notifications, da admin audit history
+// 1. ÆŠauko post history, comments, chat history, withdrawals, notifications, da admin audit history
 router.get('/history/bootstrap', authMiddleware, requireSuperAdmin, async (req, res) => {
   try {
     if (!prisma) {
@@ -209,7 +207,7 @@ router.post('/posts/:postId/comments', authMiddleware, requireSuperAdmin, async 
   }
 });
 
-// 4. Adana saƙon chat a database
+// 4. Adana saÆ™on chat a database
 router.post('/chats/messages', authMiddleware, requireSuperAdmin, async (req, res) => {
   try {
     const {
@@ -247,7 +245,7 @@ router.post('/chats/messages', authMiddleware, requireSuperAdmin, async (req, re
   }
 });
 
-// 5. Tabbatar da biyan kuɗi (Paid) & aika saƙo ga mai amfani
+// 5. Tabbatar da biyan kuÉ—i (Paid) & aika saÆ™o ga mai amfani
 router.post('/payouts/:withdrawalId/paid-alert', authMiddleware, requireSuperAdmin, async (req, res) => {
   try {
     const { withdrawalId } = req.params;
@@ -259,14 +257,14 @@ router.post('/payouts/:withdrawalId/paid-alert', authMiddleware, requireSuperAdm
       data: { status: 'Paid', txRef, paidAt }
     });
 
-    const msg = `An biya ku kuɗi $${Number(updated.amountUsd).toLocaleString()} (Paid) a asusun bankinku (${updated.bankName} • ${updated.accountNumber}). Ref: ${txRef}.`;
+    const msg = `An biya ku kuÉ—i $${Number(updated.amountUsd).toLocaleString()} (Paid) a asusun bankinku (${updated.bankName} â€¢ ${updated.accountNumber}). Ref: ${txRef}.`;
 
     await prisma.notification.create({
       data: {
         targetUserId: updated.userId,
         targetHandle: updated.userHandle,
         targetLabel: `${updated.userName} (${updated.userHandle})`,
-        title: `✅ An Biya Ku A Banki: $${Number(updated.amountUsd).toLocaleString()} Paid`,
+        title: `âœ… An Biya Ku A Banki: $${Number(updated.amountUsd).toLocaleString()} Paid`,
         type: 'payment',
         message: msg
       }
@@ -278,7 +276,7 @@ router.post('/payouts/:withdrawalId/paid-alert', authMiddleware, requireSuperAdm
         threadKey: `halalmate_chat_thread_${cleanTag}`,
         senderHandle: '@admin_desk',
         recipientHandle: updated.userHandle,
-        senderName: 'Master Admin • Payout Desk',
+        senderName: 'Master Admin â€¢ Payout Desk',
         text: msg,
         pointsDeducted: 0
       }
@@ -287,7 +285,7 @@ router.post('/payouts/:withdrawalId/paid-alert', authMiddleware, requireSuperAdm
     await safeCreateAuditLog({
       category: 'Bank Paid Alert',
       summary: `Marked $${updated.amountUsd} Paid to ${updated.userName}`,
-      details: `${updated.bankName} • ${updated.accountNumber} • Ref ${txRef}`
+      details: `${updated.bankName} â€¢ ${updated.accountNumber} â€¢ Ref ${txRef}`
     });
 
     return res.status(200).json({ success: true, withdrawal: updated, message: msg });
