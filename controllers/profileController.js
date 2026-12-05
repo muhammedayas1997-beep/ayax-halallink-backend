@@ -18,15 +18,15 @@ function parseOptionalInt(val) {
 
 function normalizeGender(raw) {
   if (!raw) return null;
-  const val = String(raw).trim().toLowerCase();
+  const val = String(raw).trim().toLowerCase().slice(0, 18);
   if (val === 'male' || val === 'm' || val === 'namiji') return 'male';
   if (val === 'female' || val === 'f' || val === 'mace') return 'female';
   return val;
 }
 
-function cleanTextOrNull(val) {
+function cleanTextOrNull(val, maxLen = 120) {
   if (val === undefined || val === null) return null;
-  const str = String(val).trim();
+  const str = String(val).trim().slice(0, maxLen);
   return str.length > 0 ? str : null;
 }
 
@@ -154,24 +154,24 @@ function buildFieldValues(body, defaultBlur = false) {
 
   return {
     parsedAge: parseOptionalInt(age),
-    country: cleanTextOrNull(country),
-    city: cleanTextOrNull(city),
-    bio: cleanTextOrNull(bio),
+    country: cleanTextOrNull(country, 80),
+    city: cleanTextOrNull(city, 80),
+    bio: cleanTextOrNull(bio, 1000),
     hobbiesArr,
-    resolvedPhoto: cleanTextOrNull(photoUrl ?? avatar),
+    resolvedPhoto: cleanTextOrNull(photoUrl ?? avatar, 2500000),
     cleanBlur,
     parsedMinAge: parseOptionalInt(spouseAgeMin ?? minAge),
     parsedMaxAge: parseOptionalInt(spouseAgeMax ?? maxAge),
-    spouseReligiosity: cleanTextOrNull(spouseReligiosity),
-    spouseMadhab: cleanTextOrNull(spouseMadhab),
-    resolvedSpouseCountry: cleanTextOrNull(spouseCountry ?? preferredCountry),
-    cleanProfession: cleanTextOrNull(profession),
-    cleanMarital: cleanTextOrNull(maritalStatus),
-    resolvedReligiosity: cleanTextOrNull(religiosity ?? spouseReligiosity),
-    cleanWali: cleanTextOrNull(wali),
-    cleanPartnerGender: cleanTextOrNull(partnerGender),
-    resolvedTraits: cleanTextOrNull(partnerTraits ?? spouseMadhab),
-    resolvedIdeal: cleanTextOrNull(idealPartnerDescription)
+    spouseReligiosity: cleanTextOrNull(spouseReligiosity, 140),
+    spouseMadhab: cleanTextOrNull(spouseMadhab, 140),
+    resolvedSpouseCountry: cleanTextOrNull(spouseCountry ?? preferredCountry, 100),
+    cleanProfession: cleanTextOrNull(profession, 100),
+    cleanMarital: cleanTextOrNull(maritalStatus, 80),
+    resolvedReligiosity: cleanTextOrNull(religiosity ?? spouseReligiosity, 140),
+    cleanWali: cleanTextOrNull(wali, 140),
+    cleanPartnerGender: cleanTextOrNull(partnerGender, 100),
+    resolvedTraits: cleanTextOrNull(partnerTraits ?? spouseMadhab, 200),
+    resolvedIdeal: cleanTextOrNull(idealPartnerDescription, 2500)
   };
 }
 
@@ -196,9 +196,9 @@ async function upsertProfileFlexible(clientOrPool, userId, fields) {
         [
           userId,
           fields.parsedAge ?? 18,
-          fields.country || 'Not set',
-          fields.city || 'Not set',
-          fields.bio || '',
+          (fields.country || 'Not set').slice(0, 18),
+          (fields.city || 'Not set').slice(0, 18),
+          (fields.bio || '').slice(0, 18),
           fields.resolvedPhoto || '',
           fields.cleanBlur ?? false
         ]
@@ -367,8 +367,8 @@ exports.completeOnboarding = async (req, res) => {
     const userId = userRow.id;
     const body = extractBody(req);
     const cleanGender = normalizeGender(body.gender);
-    const cleanFullName = cleanTextOrNull(body.fullName || body.name);
-    const cleanUsername = cleanTextOrNull(body.username);
+    const cleanFullName = cleanTextOrNull(body.fullName || body.name, 100);
+    const cleanUsername = cleanTextOrNull(body.username, 40);
     const fields = buildFieldValues(body, false);
 
     await client.query('BEGIN');
@@ -435,8 +435,8 @@ exports.updateProfile = async (req, res) => {
     const userId = userRow.id;
     const body = extractBody(req);
     const cleanGender = normalizeGender(body.gender);
-    const cleanFullName = cleanTextOrNull(body.fullName || body.name);
-    const cleanUsername = cleanTextOrNull(body.username);
+    const cleanFullName = cleanTextOrNull(body.fullName || body.name, 100);
+    const cleanUsername = cleanTextOrNull(body.username, 40);
     const fields = buildFieldValues(body, null);
 
     if (cleanGender || cleanFullName || cleanUsername) {
