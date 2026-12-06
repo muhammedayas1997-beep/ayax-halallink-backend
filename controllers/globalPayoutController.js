@@ -1,4 +1,4 @@
-const pool = require('../config/db');
+﻿const pool = require('../config/db');
 const https = require('https');
 
 const EXCHANGE_RATES = {
@@ -74,7 +74,7 @@ exports.requestGlobalWithdrawal = async (req, res) => {
     const totalLocalValue = numericPoints * rate;
     const userNetAmount = Number((totalLocalValue * 0.60).toFixed(2));
     const platformCommission = Number((totalLocalValue * 0.40).toFixed(2));
-    const gatewayUsed = AFRICAN_CURRENCIES.includes(currency) ? 'paystack' : 'stripe_global';
+    const gatewayUsed = AFRICAN_CURRENCIES.includes(currency) ? 'paystack' : 'paystack';
 
     // Deduct points from user balance
     const updatedUserRes = await client.query(
@@ -118,7 +118,7 @@ exports.requestGlobalWithdrawal = async (req, res) => {
         [
           userId,
           -numericPoints,
-          `Withdrawal of ${userNetAmount.toFixed(2)} ${currency} (${bankName} • ${accountNumber})`
+          `Withdrawal of ${userNetAmount.toFixed(2)} ${currency} (${bankName} â€¢ ${accountNumber})`
         ]
       );
     } catch (ledgerErr) {
@@ -149,7 +149,7 @@ exports.requestGlobalWithdrawal = async (req, res) => {
     if (gatewayUsed === 'paystack') {
       console.log(`Processing Paystack Transfer for ${userEmail}: ${userNetAmount} ${currency}`);
     } else {
-      console.log(`Processing Global Stripe Payout for ${userEmail}: ${userNetAmount} ${currency}`);
+      console.log(`Processing Paystack Payout for ${userEmail}: ${userNetAmount} ${currency}`);
     }
 
     return res.status(201).json({

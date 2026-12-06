@@ -1,9 +1,8 @@
-const express = require('express');
+﻿const express = require('express');
 const router = express.Router();
-const { handlePaystackWebhook, handleStripeWebhook } = require('../controllers/webhookController');
+const { handlePaystackWebhook } = require('../controllers/webhookController');
 
-// Note: Webhook routes require raw body parsing for signature verification in production
+// Webhook routes rely on req.rawBody captured in server.js for HMAC SHA-512 verification
 router.post('/paystack', handlePaystackWebhook);
-router.post('/stripe', handleStripeWebhook);
 
 module.exports = router;
