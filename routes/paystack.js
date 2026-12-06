@@ -65,10 +65,71 @@ async function ensureLedgerTable(client) {
   `);
 }
 
+async function creditUserPoints(client, ptsToCredit, buyerEmail, fallbackUserId) {
+  if (!ptsToCredit || ptsToCredit <= 0) {
+    return { creditedNow: 0, newBalance: null };
+  }
+
+  let updatedUser = { rows: [] };
+
+  if (buyerEmail) {
+    updatedUser = await client.query(
+      `UPDATE users
+       SET points_balance = COALESCE(points_balance, 0) + $1
+       WHERE LOWER(TRIM(email)) = $2
+       RETURNING points_balance`,
+      [ptsToCredit, buyerEmail]
+    );
+  }
+
+  if (updatedUser.rows.length === 0 && fallbackUserId) {
+    updatedUser = await client.query(
+      `UPDATE users
+       SET points_balance = COALESCE(points_balance, 0) + $1
+       WHERE id::text = $2
+       RETURNING points_balance`,
+      [ptsToCredit, String(fallbackUserId).trim()]
+    );
+  }
+
+  if (updatedUser.rows.length > 0) {
+    return {
+      creditedNow: ptsToCredit,
+      newBalance: Number(updatedUser.rows[0].points_balance ?? 0),
+    };
+  }
+
+  return { creditedNow: 0, newBalance: null };
+}
+
+async function readCurrentBalance(client, buyerEmail, fallbackUserId) {
+  if (buyerEmail) {
+    const existingByEmail = await client.query(
+      `SELECT points_balance FROM users WHERE LOWER(TRIM(email)) = $1 LIMIT 1`,
+      [buyerEmail]
+    );
+    if (existingByEmail.rows.length > 0) {
+      return Number(existingByEmail.rows[0].points_balance ?? 0);
+    }
+  }
+
+  if (fallbackUserId) {
+    const existingById = await client.query(
+      `SELECT points_balance FROM users WHERE id::text = $1 LIMIT 1`,
+      [String(fallbackUserId).trim()]
+    );
+    if (existingById.rows.length > 0) {
+      return Number(existingById.rows[0].points_balance ?? 0);
+    }
+  }
+
+  return null;
+}
+
 // POST /api/paystack/initialize
 router.post('/initialize', async (req, res) => {
   try {
-    const { email, points: rawPts, amountNgn, creatorId } = req.body || {};
+    const { email, points: rawPts, amountNgn, creatorId, userId } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       return res.status(400).json({ error: 'Valid email is required.' });
@@ -85,6 +146,7 @@ router.post('/initialize', async (req, res) => {
     const amountKobo = Math.round(grossNgn * 100);
     const creatorShare60Ngn = Number((grossNgn * 0.6).toFixed(2));
     const frontendUrl = process.env.FRONTEND_URL || 'https://ayax-halallink-frontend.vercel.app';
+    const resolvedUserId = userId || creatorId || null;
 
     const data = await paystackRequest('POST', '/transaction/initialize', {
       email: cleanEmail,
@@ -94,6 +156,7 @@ router.post('/initialize', async (req, res) => {
       metadata: {
         brand: 'HalalMate',
         email: cleanEmail,
+        userId: resolvedUserId,
         points: pts,
         creatorId: creatorId || null,
         creator_share_60_ngn: creatorShare60Ngn,
@@ -141,6 +204,7 @@ router.get('/verify/:reference', async (req, res) => {
     const reference = String(txData.reference || rawRef).trim();
     const metadata = txData.metadata || {};
     const buyerEmail = String(txData.customer?.email || metadata.email || '').trim().toLowerCase();
+    const fallbackUserId = metadata.userId || metadata.creatorId || null;
     const amountMajor = Number(txData.amount || 0) / 100;
     const ptsToCredit =
       Number(metadata.points) > 0
@@ -161,27 +225,15 @@ router.get('/verify/:reference', async (req, res) => {
     let creditedNow = 0;
     let newBalance = null;
 
-    if (inserted.rows.length > 0 && ptsToCredit > 0 && buyerEmail) {
-      const updatedUser = await client.query(
-        `UPDATE users
-         SET points_balance = COALESCE(points_balance, 0) + $1
-         WHERE LOWER(email) = $2
-         RETURNING points_balance`,
-        [ptsToCredit, buyerEmail]
-      );
-
-      if (updatedUser.rows.length > 0) {
-        creditedNow = ptsToCredit;
-        newBalance = Number(updatedUser.rows[0].points_balance ?? 0);
+    if (inserted.rows.length > 0 && ptsToCredit > 0) {
+      const result = await creditUserPoints(client, ptsToCredit, buyerEmail, fallbackUserId);
+      creditedNow = result.creditedNow;
+      newBalance = result.newBalance;
+      if (newBalance === null) {
+        newBalance = await readCurrentBalance(client, buyerEmail, fallbackUserId);
       }
-    } else if (buyerEmail) {
-      const existingUser = await client.query(
-        `SELECT points_balance FROM users WHERE LOWER(email) = $1`,
-        [buyerEmail]
-      );
-      if (existingUser.rows.length > 0) {
-        newBalance = Number(existingUser.rows[0].points_balance ?? 0);
-      }
+    } else {
+      newBalance = await readCurrentBalance(client, buyerEmail, fallbackUserId);
     }
 
     await client.query('COMMIT');
