@@ -1,5 +1,6 @@
 ﻿const express = require('express');
 const https = require('https');
+const pool = require('../config/db');
 const router = express.Router();
 
 const PACK_POINTS = {
@@ -54,6 +55,16 @@ function paystackRequest(method, path, payload = null) {
   });
 }
 
+async function ensureLedgerTable(client) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS paystack_events (
+      reference TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+}
+
 // POST /api/paystack/initialize
 router.post('/initialize', async (req, res) => {
   try {
@@ -63,13 +74,14 @@ router.post('/initialize', async (req, res) => {
       return res.status(400).json({ error: 'Valid email is required.' });
     }
 
-    const pts = PACK_POINTS[Number(rawPts)] || Number(rawPts) || 0;
-    const grossNgn = Number(amountNgn || (pts > 0 ? pts * 10 : 0)); // Misali NGN 10 per point idan ba a saka amountNgn ba
+    const parsedPts = PACK_POINTS[Number(rawPts)] || Number(rawPts) || 0;
+    const grossNgn = Number(amountNgn || (parsedPts > 0 ? parsedPts * 10 : 0));
 
     if (!grossNgn || grossNgn <= 0) {
       return res.status(400).json({ error: 'Valid amount or points package is required.' });
     }
 
+    const pts = parsedPts > 0 ? parsedPts : Math.floor(grossNgn / 10);
     const amountKobo = Math.round(grossNgn * 100);
     const creatorShare60Ngn = Number((grossNgn * 0.6).toFixed(2));
     const frontendUrl = process.env.FRONTEND_URL || 'https://ayax-halallink-frontend.vercel.app';
@@ -105,14 +117,92 @@ router.post('/initialize', async (req, res) => {
 
 // GET /api/paystack/verify/:reference
 router.get('/verify/:reference', async (req, res) => {
+  const client = await pool.connect();
   try {
-    const ref = encodeURIComponent(String(req.params.reference || '').trim());
-    if (!ref) {
+    const rawRef = String(req.params.reference || '').trim();
+    if (!rawRef) {
+      client.release();
       return res.status(400).json({ error: 'Transaction reference is required.' });
     }
-    const data = await paystackRequest('GET', `/transaction/verify/${ref}`);
-    return res.status(200).json({ data });
+
+    const txData = await paystackRequest('GET', `/transaction/verify/${encodeURIComponent(rawRef)}`);
+    const isPaid = txData && txData.status === 'success';
+
+    if (!isPaid) {
+      client.release();
+      return res.status(200).json({
+        verified: false,
+        status: txData?.status || 'failed',
+        pointsCredited: 0,
+        data: txData,
+      });
+    }
+
+    const reference = String(txData.reference || rawRef).trim();
+    const metadata = txData.metadata || {};
+    const buyerEmail = String(txData.customer?.email || metadata.email || '').trim().toLowerCase();
+    const amountMajor = Number(txData.amount || 0) / 100;
+    const ptsToCredit =
+      Number(metadata.points) > 0
+        ? Math.floor(Number(metadata.points))
+        : Math.floor(amountMajor / 10);
+
+    await client.query('BEGIN');
+    await ensureLedgerTable(client);
+
+    const inserted = await client.query(
+      `INSERT INTO paystack_events (reference, event_type)
+       VALUES ($1, 'verify.success')
+       ON CONFLICT (reference) DO NOTHING
+       RETURNING reference`,
+      [reference]
+    );
+
+    let creditedNow = 0;
+    let newBalance = null;
+
+    if (inserted.rows.length > 0 && ptsToCredit > 0 && buyerEmail) {
+      const updatedUser = await client.query(
+        `UPDATE users
+         SET points_balance = COALESCE(points_balance, 0) + $1
+         WHERE LOWER(email) = $2
+         RETURNING points_balance`,
+        [ptsToCredit, buyerEmail]
+      );
+
+      if (updatedUser.rows.length > 0) {
+        creditedNow = ptsToCredit;
+        newBalance = Number(updatedUser.rows[0].points_balance ?? 0);
+      }
+    } else if (buyerEmail) {
+      const existingUser = await client.query(
+        `SELECT points_balance FROM users WHERE LOWER(email) = $1`,
+        [buyerEmail]
+      );
+      if (existingUser.rows.length > 0) {
+        newBalance = Number(existingUser.rows[0].points_balance ?? 0);
+      }
+    }
+
+    await client.query('COMMIT');
+    client.release();
+
+    return res.status(200).json({
+      verified: true,
+      status: txData.status,
+      reference,
+      pointsCredited: creditedNow,
+      points: creditedNow,
+      newBalance,
+      points_balance: newBalance,
+      data: txData,
+    });
   } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    client.release();
+
     console.error('Paystack verify error:', err.message);
     return res.status(500).json({ error: err.message || 'Failed to verify Paystack transaction.' });
   }
